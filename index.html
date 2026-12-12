@@ -167,9 +167,9 @@ function openPage(key){
   $("dashboard").classList.remove("active");$("subview").classList.add("active");
   $("pageTitle").textContent=pages[key][0];
   const content=$("pageContent");content.innerHTML="";
+  if(key==="scanner"){ renderScanner(content); return; }
   const p=document.createElement("p");p.textContent=pages[key][1];content.appendChild(p);
   if(key==="inventory") loadInventory(content);
-  if(key==="scanner") renderScanner(content);
   if(key==="sales" || key==="entries" || key==="exits" || key==="transfers" || key==="reports") { /* módulos en preparación */ }
 }
 let scanStream=null, scanActive=false;
@@ -178,7 +178,7 @@ function stopScanner(){
   if(scanStream){scanStream.getTracks().forEach(t=>t.stop());scanStream=null;}
   const video=$("cameraPreview");if(video)video.srcObject=null;
 }
-async function renderScanner(container){
+function renderScanner(container){
   container.innerHTML=`
     <div class="scan-tools">
       <p>Escanea el código SENNA o el código de barras del proveedor. También puedes escribirlo manualmente.</p>
