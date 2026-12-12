@@ -199,14 +199,21 @@ async function renderScanner(container){
 async function startScanner(){
   const status=$("scanStatus"),video=$("cameraPreview");
   if(!navigator.mediaDevices?.getUserMedia){status.textContent="Este navegador no permite acceder a la cámara. Usa el ingreso manual del código.";return;}
-  if(!("BarcodeDetector" in window)){status.textContent="La lectura automática no está disponible en este navegador. Puedes ingresar el código manualmente.";return;}
   try{
-    const supported=await BarcodeDetector.getSupportedFormats();
-    const formats=["ean_13","ean_8","upc_a","upc_e","code_128","code_39","itf","qr_code"].filter(x=>supported.includes(x));
-    if(!formats.length){status.textContent="No se encontraron formatos de código compatibles.";return;}
-    const detector=new BarcodeDetector({formats});
+    // Abrir primero la cámara: algunos navegadores permiten video pero no BarcodeDetector.
     scanStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});
     video.srcObject=scanStream;await video.play();scanActive=true;
+    if(!("BarcodeDetector" in window)){
+      status.textContent="Cámara activa. Este navegador no admite lectura automática aquí; puedes escribir el código abajo.";
+      return;
+    }
+    const supported=await BarcodeDetector.getSupportedFormats();
+    const formats=["ean_13","ean_8","upc_a","upc_e","code_128","code_39","itf","qr_code"].filter(x=>supported.includes(x));
+    if(!formats.length){
+      status.textContent="Cámara activa, pero no reconoce formatos compatibles. Ingresa el código manualmente.";
+      return;
+    }
+    const detector=new BarcodeDetector({formats});
     status.textContent="Cámara activa. Acerca el código al recuadro.";
     const scanFrame=async()=>{
       if(!scanActive)return;
