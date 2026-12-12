@@ -7,7 +7,7 @@
 <meta name="description" content="SENNA BARCODE - Gestión de inventario SENNA PERFORMANCE">
 <link rel="manifest" href="manifest.webmanifest">
 <title>SENNA BARCODE</title>
-<!-- SENNA-BUILD-v11 -->
+<!-- SENNA-BUILD-v12 -->
 <style>
 :root{--bg:#09090b;--panel:#171719;--panel2:#202023;--line:#303034;--red:#c92332;--red2:#a71927;--muted:#a5a5aa;--white:#f7f7f8;--green:#25b76a;--yellow:#e6ad35}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--white);font:15px system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
@@ -249,11 +249,12 @@ async function renderPurchaseModule(container){
 
 
 async function renderTransferModule(container){
-  const options=branchList.map(b=>'<option value="'+String(b.sucursal_id).replace(/"/g,"&quot;")+'">'+String(b.nombre_sucursal).replace(/</g,"&lt;")+'</option>').join("");
+  const transferBranches=[...new Map(branchList.filter(b=>b && b.sucursal_id && b.nombre_sucursal).map(b=>[String(b.nombre_sucursal).trim().toLocaleLowerCase("es"),b])).values()];
+  const options=transferBranches.map(b=>'<option value="'+String(b.sucursal_id).replace(/"/g,"&quot;")+'">'+String(b.nombre_sucursal).replace(/</g,"&lt;")+'</option>').join("");
   container.innerHTML='<p class="muted">Transfiere mercadería directamente entre sucursales. Al confirmar, el stock se descuenta del origen y se suma al destino en una sola operación.</p><div class="scan-tools"><label>Sucursal de origen<select id="transferOrigin" class="scan-input">'+options+'</select></label><label>Sucursal de destino<select id="transferDestination" class="scan-input">'+options+'</select></label><label>Buscar producto<input id="transferSearch" class="scan-input" placeholder="Nombre, SKU o código SENNA…"></label><div id="transferMatches"></div><h3 class="section-title">Productos a transferir</h3><div id="transferCart"></div><label>Observaciones<textarea id="transferNotes" class="scan-input" rows="2" maxlength="500" placeholder="Opcional"></textarea></label><div class="scan-actions"><button id="transferSubmit" type="button">Confirmar transferencia</button></div><div id="transferStatus" class="scan-status" role="status"></div></div>';
   const origin=container.querySelector("#transferOrigin"),destination=container.querySelector("#transferDestination");
-  origin.value=activeBranch||branchList[0]?.sucursal_id||"";
-  destination.value=branchList.find(b=>String(b.sucursal_id)!==String(origin.value))?.sucursal_id||"";
+  origin.value=transferBranches.find(b=>String(b.sucursal_id)===String(activeBranch))?.sucursal_id||transferBranches[0]?.sucursal_id||"";
+  destination.value=transferBranches.find(b=>String(b.sucursal_id)!==String(origin.value))?.sucursal_id||"";
   const cart=[],matches=container.querySelector("#transferMatches"),cartBox=container.querySelector("#transferCart"),status=container.querySelector("#transferStatus"),searchInput=container.querySelector("#transferSearch"),submit=container.querySelector("#transferSubmit");
   const drawCart=()=>{
     cartBox.innerHTML="";
