@@ -7,7 +7,7 @@
 <meta name="description" content="SENNA BARCODE - Gestión de inventario SENNA PERFORMANCE">
 <link rel="manifest" href="manifest.webmanifest">
 <title>SENNA BARCODE</title>
-<!-- SENNA-BUILD-v12 -->
+<!-- SENNA-BUILD-v14 -->
 <style>
 :root{--bg:#09090b;--panel:#171719;--panel2:#202023;--line:#303034;--red:#c92332;--red2:#a71927;--muted:#a5a5aa;--white:#f7f7f8;--green:#25b76a;--yellow:#e6ad35}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--white);font:15px system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
@@ -121,13 +121,28 @@ async function init(){
   try{
     const h=await api("health");
     $("connection").textContent=h.status==="ONLINE"?"Online":"Revisar conexión";
-    branchList=await api("branches");
+    const branchResponse=await api("branches");
+    const received=Array.isArray(branchResponse)?branchResponse:(Array.isArray(branchResponse?.data)?branchResponse.data:[]);
+    const uniqueBranches=new Map();
+    received.forEach(b=>{
+      const id=String(b?.sucursal_id||"").trim();
+      const name=String(b?.nombre_sucursal||"").trim();
+      const state=String(b?.estado||"").trim().toUpperCase();
+      if(!id||!name||state!=="ACTIVA")return;
+      const key=name.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase();
+      const current=uniqueBranches.get(key);
+      const preferred=id==="LOS_ANDES"||id==="SANTIAGO";
+      const currentPreferred=current&&(current.sucursal_id==="LOS_ANDES"||current.sucursal_id==="SANTIAGO");
+      if(!current|| (preferred&&!currentPreferred))uniqueBranches.set(key,{sucursal_id:id,nombre_sucursal:name,estado:state});
+    });
+    branchList=Array.from(uniqueBranches.values());
+    if(!branchList.length)throw new Error("No se recibieron sucursales activas. Revisa la consulta branches.");
     $("branch").innerHTML="";
     branchList.forEach(b=>{
       const o=document.createElement("option");o.value=b.sucursal_id;o.textContent=b.nombre_sucursal;
       $("branch").appendChild(o);
     });
-    activeBranch=branchList[0]?.sucursal_id||"";
+    activeBranch=branchList[0].sucursal_id;
     $("branch").value=activeBranch;
     await refreshDashboard();
   }catch(e){showError(e);$("connection").textContent="Sin conexión";}
