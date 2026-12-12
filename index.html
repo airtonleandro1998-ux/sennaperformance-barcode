@@ -211,9 +211,10 @@ function openPage(key){
   if(key==="purchases"){ renderPurchaseModule(content); return; }
   if(key==="exits"){ renderExitModule(content); return; }
   if(key==="transfers"){ renderTransferModule(content); return; }
+  if(key==="sales"){ renderSalesModule(content); return; }
+  if(key==="inventory"){ loadInventory(content); return; }
+  if(key==="reports"){ loadReports(content); return; }
   const p=document.createElement("p");p.textContent=pages[key][1];content.appendChild(p);
-  if(key==="inventory") loadInventory(content);
-  if(key==="sales" || key==="entries" || key==="exits" || key==="transfers" || key==="reports") { /* módulos en preparación */ }
 }
 async function renderPurchaseModule(container){
   container.innerHTML='<p class="muted">Registra una entrada de mercadería para la sucursal seleccionada. Puedes agregar varios productos en una misma operación.</p><div class="scan-tools"><label>Buscar producto<input id="purchaseSearch" class="scan-input" placeholder="Nombre, SKU o código SENNA…"></label><div id="purchaseMatches"></div><h3 class="section-title">Productos de esta entrada</h3><div id="purchaseCart"></div><label>Observaciones<textarea id="purchaseNotes" class="scan-input" rows="2" maxlength="500" placeholder="Opcional"></textarea></label><div class="scan-actions"><button id="purchaseSubmit" type="button">Confirmar entrada</button></div><div id="purchaseStatus" class="scan-status"></div></div>';
@@ -573,6 +574,109 @@ async function lookupScannedCode(value){
   }catch(err){
     out.innerHTML='<div class="empty">No se pudo consultar el producto. '+String(err.message||err)+'</div>';
   }
+}
+async function renderSalesModule(container){
+  container.innerHTML='<p class="muted">Venta para la sucursal activa. Busca por nombre, SKU o código y agrega productos al carrito.</p><div class="scan-tools"><label>Buscar producto<input id="saleSearch" class="scan-input" placeholder="Nombre, SKU o código SENNA/proveedor…"></label><div id="saleMatches"></div><h3 class="section-title">Carrito de venta</h3><div id="saleCart"></div><div id="saleTotals" class="result"></div><label>Boleta o referencia de pago<input id="saleReference" class="scan-input" placeholder="Número de boleta o EFECTIVO" maxlength="80"></label><div class="scan-actions"><button id="saleSubmit" type="button">Confirmar venta</button></div><div id="saleStatus" class="scan-status" role="status"></div></div>';
+  const cart=[],searchInput=container.querySelector("#saleSearch"),matches=container.querySelector("#saleMatches"),cartBox=container.querySelector("#saleCart"),totals=container.querySelector("#saleTotals"),status=container.querySelector("#saleStatus"),submit=container.querySelector("#saleSubmit");
+  const money=n=>new Intl.NumberFormat("es-CL",{style:"currency",currency:"CLP",maximumFractionDigits:0}).format(Number(n)||0);
+  const draw=()=>{
+    cartBox.innerHTML="";
+    if(!cart.length)cartBox.innerHTML='<div class="empty">El carrito está vacío.</div>';
+    cart.forEach((it,i)=>{
+      const row=document.createElement("div");row.className="product-card";
+      const title=document.createElement("strong");title.textContent=it.nombre_producto+" · "+it.sku;
+      const info=document.createElement("div");info.className="muted";info.textContent="Stock: "+it.stock+" · Precio lista: "+money(it.precio);
+      const qty=document.createElement("input");qty.className="scan-input";qty.type="number";qty.min="1";qty.step="1";qty.value=it.cantidad;qty.setAttribute("aria-label","Cantidad");
+      qty.addEventListener("change",()=>{it.cantidad=Math.max(1,Math.min(it.stock,Math.floor(Number(qty.value)||1)));draw();});
+      const discount=document.createElement("input");discount.className="scan-input";discount.type="number";discount.min="0";discount.max=it.maxDiscount;discount.step="0.1";discount.value=it.descuento;discount.setAttribute("aria-label","Descuento porcentual");
+      discount.addEventListener("change",()=>{it.descuento=Math.max(0,Math.min(it.maxDiscount,Number(discount.value)||0));draw();});
+      const remove=document.createElement("button");remove.type="button";remove.className="actionbtn";remove.textContent="Quitar";remove.addEventListener("click",()=>{cart.splice(i,1);draw();});
+      const line=document.createElement("div");line.className="muted";line.textContent="Subtotal: "+money(it.precio*it.cantidad*(1-it.descuento/100))+" · Descuento máx.: "+it.maxDiscount+"%";
+      row.append(title,info,document.createTextNode("Cantidad"),qty,document.createTextNode("Descuento (%)"),discount,line,remove);cartBox.appendChild(row);
+    });
+    const gross=cart.reduce((a,x)=>a+x.precio*x.cantidad,0),net=cart.reduce((a,x)=>a+x.precio*x.cantidad*(1-x.descuento/100),0);
+    totals.textContent="Total lista: "+money(gross)+" · Descuento: "+money(gross-net)+" · Total venta: "+money(net);
+  };
+  const add=p=>{
+    const sku=String(p.sku||"");if(!sku)return;
+    if(cart.some(x=>x.sku===sku)){status.textContent="Ese producto ya está en el carrito.";return;}
+    const stockItem=(window.__sennaInventory||[]).find(x=>String(x.sku)===sku);
+    const stock=Number(stockItem?.stock_actual)||0;
+    if(stock<=0){status.textContent="Este producto no tiene stock disponible en la sucursal.";return;}
+    cart.push({sku,nombre_producto:p.nombre_producto||p.nombre||sku,precio:Number(p.precio_venta)||0,maxDiscount:Number(p.descuento_max_pct)||0,stock,cantidad:1,descuento:0});
+    draw();matches.innerHTML="";
+  };
+  const find=async()=>{
+    const q=searchInput.value.trim();if(!q)return;
+    try{
+      const list=await api("search",{q});matches.innerHTML="";
+      if(!list.length){matches.innerHTML='<div class="empty">No se encontraron productos.</div>';return;}
+      list.forEach(p=>{const b=document.createElement("button");b.type="button";b.className="result";b.textContent=(p.nombre_producto||p.nombre||"Producto")+" · "+p.sku+" · "+(p.codigo_senna||"");b.addEventListener("click",()=>add(p));matches.appendChild(b);});
+    }catch(e){status.textContent="Error al buscar: "+e.message;}
+  };
+  searchInput.addEventListener("keydown",e=>{if(e.key==="Enter")find();});
+  const searchBtn=document.createElement("button");searchBtn.type="button";searchBtn.className="actionbtn";searchBtn.textContent="Buscar";searchBtn.addEventListener("click",find);searchInput.insertAdjacentElement("afterend",searchBtn);
+  try{window.__sennaInventory=await api("inventory",{branch:activeBranch});}catch(e){status.textContent="No se pudo consultar el stock: "+e.message;}
+  submit.addEventListener("click",async()=>{
+    const reference=container.querySelector("#saleReference").value.trim();
+    if(!cart.length){status.textContent="Agrega al menos un producto.";return;}
+    if(!reference){status.textContent="Ingresa el número de boleta o EFECTIVO.";return;}
+    if(!confirm("¿Confirmar la venta y descontar el inventario?"))return;
+    submit.disabled=true;status.textContent="Registrando venta…";
+    try{
+      const requestId="VENTA-"+Date.now()+"-"+Math.random().toString(36).slice(2,9);
+      const result=await apiPost("sale",{sucursal_id:activeBranch,referencia:reference,items:cart.map(x=>({sku:x.sku,cantidad:x.cantidad,descuento_pct:x.descuento})),requestId,origen:"APLICACION"});
+      status.textContent="Venta "+result.numero_venta+" registrada. Total: "+money(result.total_neto);
+      cart.length=0;draw();searchInput.value="";matches.innerHTML="";container.querySelector("#saleReference").value="";
+      window.__sennaInventory=await api("inventory",{branch:activeBranch});await refreshDashboard();
+    }catch(e){status.textContent="No se pudo registrar la venta: "+e.message;}
+    finally{submit.disabled=false;}
+  });
+  draw();
+}
+async function loadInventory(container){
+  container.innerHTML='<p class="muted">Existencias de la sucursal seleccionada. Los estados se calculan usando el stock mínimo registrado.</p><div class="scan-tools"><input id="inventoryFilter" class="scan-input" placeholder="Filtrar por nombre o SKU…"><div id="inventorySummary" class="result"></div><div id="inventoryList"></div></div>';
+  const list=container.querySelector("#inventoryList"),summary=container.querySelector("#inventorySummary"),filter=container.querySelector("#inventoryFilter");
+  try{
+    const [data,prods]=await Promise.all([api("inventory",{branch:activeBranch}),api("products")]);
+    const bySku=new Map(prods.map(p=>[String(p.sku),p]));
+    const rows=data.map(x=>({...x,...(bySku.get(String(x.sku))||{})}));
+    const low=rows.filter(x=>Number(x.stock_actual)>0&&Number(x.stock_actual)<=Number(x.stock_minimo));
+    const empty=rows.filter(x=>Number(x.stock_actual)<=0);
+    summary.textContent="Productos: "+rows.length+" · Unidades: "+rows.reduce((a,x)=>a+(Number(x.stock_actual)||0),0)+" · Stock bajo: "+low.length+" · Sin stock: "+empty.length;
+    const render=()=>{
+      list.innerHTML="";
+      const q=filter.value.trim().toLowerCase();
+      const visible=rows.filter(x=>[x.sku,x.nombre_producto,x.codigo_senna].some(v=>String(v||"").toLowerCase().includes(q)));
+      if(!visible.length){list.innerHTML='<div class="empty">No hay productos para mostrar.</div>';return;}
+      visible.forEach(x=>{
+        const stock=Number(x.stock_actual)||0,min=Number(x.stock_minimo)||0;
+        const d=document.createElement("div");d.className="result";
+        const name=document.createElement("strong");name.textContent=(x.nombre_producto||"Producto")+" · "+x.sku;
+        const detail=document.createElement("div");detail.className="muted";detail.textContent="Stock: "+stock+" · Mínimo: "+min+" · "+(stock<=0?"SIN STOCK":stock<=min?"STOCK BAJO":"NORMAL");
+        d.append(name,detail);list.appendChild(d);
+      });
+    };
+    filter.addEventListener("input",render);render();
+  }catch(e){list.textContent="No se pudo cargar el inventario: "+e.message;}
+}
+async function loadReports(container){
+  container.innerHTML='<p class="muted">Resumen de existencias y alertas de la sucursal activa.</p><div id="reportSummary" class="stats"></div><div class="scan-tools"><h3 class="section-title">Productos con alerta</h3><div id="reportAlerts"></div><button id="reportRefresh" class="actionbtn" type="button">Actualizar reporte</button></div>';
+  const summary=container.querySelector("#reportSummary"),alerts=container.querySelector("#reportAlerts");
+  const load=async()=>{
+    summary.innerHTML="";alerts.innerHTML="";
+    try{
+      const [inv,prods]=await Promise.all([api("inventory",{branch:activeBranch}),api("products")]);
+      const bySku=new Map(prods.map(p=>[String(p.sku),p]));
+      const rows=inv.map(x=>({...x,...(bySku.get(String(x.sku))||{})}));
+      const units=rows.reduce((a,x)=>a+(Number(x.stock_actual)||0),0),low=rows.filter(x=>Number(x.stock_actual)>0&&Number(x.stock_actual)<=Number(x.stock_minimo)),empty=rows.filter(x=>Number(x.stock_actual)<=0);
+      [[ "Productos",rows.length ],["Unidades",units],["Stock bajo",low.length],["Sin stock",empty.length]].forEach(([label,value])=>{const d=document.createElement("div");d.className="stat";const l=document.createElement("div");l.className="label";l.textContent=label;const n=document.createElement("div");n.className="num";n.textContent=value;d.append(l,n);summary.appendChild(d);});
+      const issues=[...low.map(x=>({...x,alert:"STOCK BAJO"})),...empty.map(x=>({...x,alert:"SIN STOCK"}))];
+      if(!issues.length){alerts.innerHTML='<div class="empty">No hay alertas de stock en esta sucursal.</div>';return;}
+      issues.forEach(x=>{const d=document.createElement("div");d.className="result";const name=document.createElement("strong");name.textContent=(x.nombre_producto||"Producto")+" · "+x.sku;const meta=document.createElement("div");meta.className="muted";meta.textContent=x.alert+" · Stock: "+(Number(x.stock_actual)||0)+" · Mínimo: "+(Number(x.stock_minimo)||0);d.append(name,meta);alerts.appendChild(d);});
+    }catch(e){alerts.textContent="No se pudo generar el reporte: "+e.message;}
+  };
+  container.querySelector("#reportRefresh").addEventListener("click",load);await load();
 }
 async function loadInventory(container){
   try{
