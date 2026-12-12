@@ -1,5 +1,5 @@
-const CACHE = "senna-barcode-v17";
-const FILES = ["./", "./index.html", "./manifest.webmanifest"];
+const CACHE = "senna-barcode-v18";
+const FILES = ["./", "./index.html", "./manifest.webmanifest", "./senna-icon.svg"];
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES)).then(() => self.skipWaiting()));
 });
