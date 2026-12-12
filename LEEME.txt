@@ -1,0 +1,20 @@
+SENNA BARCODE - PWA inicial
+
+CONTENIDO
+- index.html: dashboard y navegación inicial.
+- manifest.webmanifest: configuración PWA.
+- sw.js: service worker básico.
+
+PUBLICACIÓN EN GITHUB PAGES
+1. Crea un repositorio GitHub, por ejemplo senna-barcode.
+2. Sube los tres archivos a la raíz del repositorio.
+3. En Settings > Pages, selecciona Deploy from a branch.
+4. Selecciona main y / (root), guarda.
+5. Espera la URL de GitHub Pages y abre desde Chrome.
+
+IMPORTANTE
+Esta entrega es la primera interfaz conectada en modo lectura.
+No habilita ingresos, salidas, ventas ni transferencias.
+Antes de habilitar escrituras hay que alinear y verificar los encabezados exactos
+de cada hoja con el backend, y probar operaciones en una copia de la planilla.
+El endpoint de Apps Script está incorporado en index.html.

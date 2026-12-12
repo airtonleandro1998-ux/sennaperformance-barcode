@@ -1,0 +1,10 @@
+{
+  "name": "SENNA BARCODE",
+  "short_name": "SENNA",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#0b0b0d",
+  "description": "Inventario SENNA PERFORMANCE",
+  "icons": []
+}

@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0d">
+<meta name="description" content="SENNA BARCODE - Gestión de inventario SENNA PERFORMANCE">
+<link rel="manifest" href="manifest.webmanifest">
+<title>SENNA BARCODE</title>
+<style>
+:root{--bg:#09090b;--panel:#171719;--panel2:#202023;--line:#303034;--red:#c92332;--red2:#a71927;--muted:#a5a5aa;--white:#f7f7f8;--green:#25b76a;--yellow:#e6ad35}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--white);font:15px system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+button,input,select{font:inherit}button{cursor:pointer;border:0}
+.shell{max-width:1100px;margin:auto;padding:22px 18px 42px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:22px}
+.brand h1{font-size:30px;letter-spacing:.5px;margin:0;font-weight:850}.brand p{margin:2px 0 0;color:var(--muted);font-size:14px;letter-spacing:1.4px}
+.online{color:#64df9b;background:#103321;border:1px solid #1c603b;padding:7px 12px;border-radius:30px;font-size:13px}
+.branchbar{display:flex;align-items:center;gap:10px;margin:0 0 18px;flex-wrap:wrap}
+.branchbar label{color:var(--muted);font-size:13px}.branchbar select{background:var(--panel2);color:white;border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-width:180px}
+.searchbox{background:#252528;border:1px solid #333338;border-radius:16px;padding:13px 16px;margin-bottom:25px}
+.searchbox label{display:block;color:#bdbdc2;font-size:12px;margin-bottom:6px;letter-spacing:.5px}
+.searchrow{display:flex;gap:9px}.searchrow input{width:100%;background:transparent;border:0;outline:0;color:white;font-size:17px;min-width:0}.actionbtn{background:var(--red);color:white;border-radius:11px;padding:11px 14px;font-weight:700}
+.section-title{font-size:21px;margin:23px 0 13px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:17px;min-height:118px}
+.stat .label{color:var(--muted);font-size:13px}.stat .num{font-size:29px;font-weight:800;margin:8px 0 1px}.stat .hint{font-size:12px;color:var(--muted)}
+.operations{display:grid;grid-template-columns:repeat(3,1fr);gap:13px}
+.op{background:var(--panel2);border:1px solid var(--line);border-radius:16px;padding:18px;text-align:left;color:white;min-height:125px;transition:.15s}
+.op:hover{border-color:#777}.op.primary{background:var(--red);border-color:var(--red)}
+.op .ico{font-size:25px;margin-bottom:12px}.op strong{display:block;font-size:18px}.op small{display:block;color:#c7c7cb;margin-top:5px;font-size:13px}
+.footer{color:#777;font-size:12px;margin-top:26px;text-align:center}
+.view{display:none}.view.active{display:block}
+.back{background:transparent;color:white;border:1px solid var(--line);border-radius:10px;padding:9px 13px;margin:4px 0 15px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
+.result{padding:13px 0;border-bottom:1px solid var(--line)}.result:last-child{border:0}
+.result strong{display:block}.muted{color:var(--muted);font-size:13px}
+.pill{display:inline-block;border-radius:30px;padding:4px 9px;background:#29292d;color:#ddd;font-size:11px}
+.empty{color:var(--muted);padding:18px 0}
+.notice{border-left:3px solid var(--yellow);padding:10px 13px;background:#211d13;color:#e8d7ac;border-radius:8px;font-size:13px;margin-top:14px}
+@media(max-width:760px){.stats{grid-template-columns:repeat(2,1fr)}.operations{grid-template-columns:repeat(2,1fr)}.shell{padding:18px 14px 35px}}
+@media(max-width:420px){.brand h1{font-size:26px}.operations{gap:9px}.op{padding:14px;min-height:115px}.stat{padding:13px}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="top">
+    <div class="brand"><h1>SENNA</h1><p>BARCODE · INVENTORY HUB</p></div>
+    <span class="online" id="connection">Conectando…</span>
+  </header>
+
+  <main id="dashboard" class="view active">
+    <div class="branchbar">
+      <label for="branch">SUCURSAL ACTIVA</label>
+      <select id="branch"><option value="">Cargando sucursales…</option></select>
+      <button class="actionbtn" id="refresh">Actualizar</button>
+    </div>
+
+    <div class="searchbox">
+      <label>BUSCADOR GENERAL</label>
+      <div class="searchrow">
+        <input id="search" placeholder="Buscar producto, SKU o código…" autocomplete="off">
+        <button class="actionbtn" id="searchBtn" aria-label="Buscar">⌕</button>
+      </div>
+      <div id="searchResults"></div>
+    </div>
+
+    <h2 class="section-title">Inventario</h2>
+    <div class="stats">
+      <div class="stat"><div class="label">Productos registrados</div><div class="num" id="productsCount">—</div><div class="hint">En la base de datos</div></div>
+      <div class="stat"><div class="label">Unidades disponibles</div><div class="num" id="unitsCount">—</div><div class="hint">Sucursal seleccionada</div></div>
+      <div class="stat"><div class="label">Stock bajo</div><div class="num" id="lowCount">—</div><div class="hint">Al mínimo o debajo</div></div>
+      <div class="stat"><div class="label">Sin stock</div><div class="num" id="emptyCount">—</div><div class="hint">Productos agotados</div></div>
+    </div>
+
+    <h2 class="section-title">Operaciones</h2>
+    <div class="operations">
+      <button class="op primary" data-page="scanner"><div class="ico">▥</div><strong>Escáner</strong><small>Consultar productos</small></button>
+      <button class="op" data-page="purchases"><div class="ico">▣＋</div><strong>Entradas</strong><small>Ingresar mercadería</small></button>
+      <button class="op" data-page="exits"><div class="ico">▣−</div><strong>Salidas</strong><small>Registrar retiros</small></button>
+      <button class="op" data-page="transfers"><div class="ico">⇄</div><strong>Transferencias</strong><small>Mover productos</small></button>
+      <button class="op" data-page="sales"><div class="ico">▤</div><strong>Ventas</strong><small>Carrito y cobro</small></button>
+      <button class="op" data-page="inventory"><div class="ico">▦</div><strong>Inventario</strong><small>Consultar existencias</small></button>
+      <button class="op" data-page="reports"><div class="ico">▥</div><strong>Reportes</strong><small>Revisar información</small></button>
+    </div>
+    <div class="footer">LA CUNA DEL DETAILING Y PERFORMANCE · SENNA PERFORMANCE</div>
+  </main>
+
+  <section id="subview" class="view">
+    <button class="back" id="back">← Volver al dashboard</button>
+    <h2 class="section-title" id="pageTitle">Módulo</h2>
+    <div class="panel" id="pageContent"></div>
+  </section>
+</div>
+
+<script>
+const API_URL = "https://script.google.com/macros/s/AKfycbwnlsjQGtdC-6ZVFcJbMjf9Hrv94w-wWdfIZaH2ciqqi4s34-9NjrNZQ3YH3yumd8ZR/exec";
+const $ = id => document.getElementById(id);
+let activeBranch = "";
+let branchList = [];
+
+async function api(action, params={}) {
+  const url = new URL(API_URL);
+  url.searchParams.set("action", action);
+  Object.entries(params).forEach(([k,v]) => url.searchParams.set(k,v));
+  const r = await fetch(url.toString(), {method:"GET", redirect:"follow"});
+  const json = await r.json();
+  if (!json.success) throw new Error(json.error || "Error de conexión");
+  return json.data;
+}
+function showError(err){ $("connection").textContent="Error de conexión"; console.error(err); }
+async function init(){
+  try{
+    const h=await api("health");
+    $("connection").textContent=h.status==="ONLINE"?"Online":"Revisar conexión";
+    branchList=await api("branches");
+    $("branch").innerHTML="";
+    branchList.forEach(b=>{
+      const o=document.createElement("option");o.value=b.sucursal_id;o.textContent=b.nombre_sucursal;
+      $("branch").appendChild(o);
+    });
+    activeBranch=branchList[0]?.sucursal_id||"";
+    $("branch").value=activeBranch;
+    await refreshDashboard();
+  }catch(e){showError(e);$("connection").textContent="Sin conexión";}
+}
+async function refreshDashboard(){
+  try{
+    activeBranch=$("branch").value;
+    const [p, inv]=await Promise.all([api("products"),api("inventory",{branch:activeBranch})]);
+    $("productsCount").textContent=p.length;
+    let units=0,low=0,empty=0;
+    inv.forEach(x=>{
+      const s=Number(x.stock_actual)||0, m=Number(x.stock_minimo)||0;
+      units+=s;if(s===0)empty++;else if(s<=m)low++;
+    });
+    $("unitsCount").textContent=units;
+    $("lowCount").textContent=low;
+    $("emptyCount").textContent=empty;
+  }catch(e){showError(e);}
+}
+function renderResults(items){
+  const box=$("searchResults");box.innerHTML="";
+  if(!items.length){box.innerHTML='<div class="empty">No se encontraron productos.</div>';return;}
+  items.forEach(p=>{
+    const d=document.createElement("div");d.className="result";
+    const title=document.createElement("strong");title.textContent=p.nombre_producto||p.nombre||"Producto";
+    const meta=document.createElement("div");meta.className="muted";
+    meta.textContent=`SKU: ${p.sku||"—"} · Código SENNA: ${p.codigo_senna||"—"}`;
+    d.append(title,meta);box.appendChild(d);
+  });
+}
+async function search(){
+  const q=$("search").value.trim();if(!q)return;
+  try{renderResults(await api("search",{q}));}catch(e){$("searchResults").textContent=e.message;}
+}
+const pages={
+ scanner:["Escáner","La consulta por código o SKU está disponible desde el buscador general. La lectura con cámara se habilitará en la siguiente etapa."],
+ purchases:["Entradas","Módulo preparado. Antes de habilitar ingresos reales validaremos los encabezados de las hojas y el registro de movimientos."],
+ exits:["Salidas","Módulo preparado. Las salidas quedarán bloqueadas cuando no exista stock suficiente."],
+ transfers:["Transferencias","Módulo preparado. El traslado descontará en origen y sumará en destino al confirmar."],
+ sales:["Ventas","Módulo preparado. El carrito aplicará descuentos por producto y numeración correlativa de ventas."],
+ inventory:["Inventario",""],
+ reports:["Reportes","Los reportes mostrarán existencias y alertas de la sucursal seleccionada."]
+};
+function openPage(key){
+  $("dashboard").classList.remove("active");$("subview").classList.add("active");
+  $("pageTitle").textContent=pages[key][0];
+  const content=$("pageContent");content.innerHTML="";
+  const p=document.createElement("p");p.textContent=pages[key][1];content.appendChild(p);
+  if(key==="inventory") loadInventory(content);
+  if(key==="scanner") $("search").focus();
+}
+async function loadInventory(container){
+  try{
+    const data=await api("inventory",{branch:activeBranch});
+    if(!data.length){container.innerHTML='<div class="empty">Todavía no hay existencias registradas para esta sucursal.</div>';return;}
+    data.forEach(x=>{
+      const d=document.createElement("div");d.className="result";
+      d.textContent=`${x.sku} · Stock: ${x.stock_actual} · Mínimo: ${x.stock_minimo}`;
+      container.appendChild(d);
+    });
+  }catch(e){container.textContent=e.message;}
+}
+document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>openPage(b.dataset.page)));
+$("back").addEventListener("click",()=>{$("subview").classList.remove("active");$("dashboard").classList.add("active");});
+$("branch").addEventListener("change",refreshDashboard);
+$("refresh").addEventListener("click",refreshDashboard);
+$("searchBtn").addEventListener("click",search);
+$("search").addEventListener("keydown",e=>{if(e.key==="Enter")search();});
+init();
+if("serviceWorker" in navigator) window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(console.warn));
+</script>
+</body>
+</html>
