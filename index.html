@@ -178,6 +178,7 @@ function openPage(key){
   if(key==="scanner"){ renderScanner(content); return; }
   if(key==="products"){ renderProductForm(content); return; }
   if(key==="purchases"){ renderPurchaseModule(content); return; }
+  if(key==="exits"){ renderExitModule(content); return; }
   const p=document.createElement("p");p.textContent=pages[key][1];content.appendChild(p);
   if(key==="inventory") loadInventory(content);
   if(key==="sales" || key==="entries" || key==="exits" || key==="transfers" || key==="reports") { /* módulos en preparación */ }
@@ -231,6 +232,63 @@ async function renderPurchaseModule(container){
       cart.length=0;drawCart();searchInput.value="";matches.innerHTML="";container.querySelector("#purchaseNotes").value="";
       await refreshDashboard();
     }catch(e){status.textContent="No se pudo registrar la entrada: "+e.message;}
+    finally{submit.disabled=false;}
+  });
+  drawCart();
+}
+
+
+async function renderExitModule(container){
+  container.innerHTML='<p class="muted">Registra retiros de mercadería de la sucursal seleccionada. El sistema verificará que exista stock suficiente antes de confirmar.</p><div class="scan-tools"><label>Buscar producto<input id="exitSearch" class="scan-input" placeholder="Nombre, SKU o código SENNA…"></label><div id="exitMatches"></div><h3 class="section-title">Productos de esta salida</h3><div id="exitCart"></div><label>Motivo de la salida *<input id="exitReason" class="scan-input" required maxlength="160" placeholder="Ej. Merma, uso interno, devolución…"></label><label>Observaciones<textarea id="exitNotes" class="scan-input" rows="2" maxlength="500" placeholder="Opcional"></textarea></label><div class="scan-actions"><button id="exitSubmit" type="button">Confirmar salida</button></div><div id="exitStatus" class="scan-status" role="status"></div></div>';
+  const cart=[];
+  const searchInput=container.querySelector("#exitSearch");
+  const matches=container.querySelector("#exitMatches");
+  const cartBox=container.querySelector("#exitCart");
+  const status=container.querySelector("#exitStatus");
+  const submit=container.querySelector("#exitSubmit");
+  const drawCart=()=>{
+    cartBox.innerHTML="";
+    if(!cart.length){cartBox.innerHTML='<div class="empty">Aún no agregas productos.</div>';return;}
+    cart.forEach((item,index)=>{
+      const row=document.createElement("div");row.className="product-card";
+      const title=document.createElement("strong");title.textContent=item.nombre_producto+" · "+item.sku;
+      const qty=document.createElement("input");qty.className="scan-input";qty.type="number";qty.min="1";qty.step="1";qty.value=item.cantidad;qty.setAttribute("aria-label","Cantidad");
+      qty.addEventListener("change",()=>{const n=Number(qty.value);if(!Number.isInteger(n)||n<=0){qty.value=item.cantidad;return;}item.cantidad=n;});
+      const remove=document.createElement("button");remove.type="button";remove.className="secondary";remove.textContent="Quitar";remove.addEventListener("click",()=>{cart.splice(index,1);drawCart();});
+      row.append(title,qty,remove);cartBox.appendChild(row);
+    });
+  };
+  const findProducts=async()=>{
+    const q=searchInput.value.trim();matches.innerHTML="";
+    if(q.length<2)return;
+    try{
+      const found=await api("search",{q});
+      if(!found.length){matches.innerHTML='<div class="empty">No se encontraron productos activos.</div>';return;}
+      found.slice(0,12).forEach(p=>{
+        const row=document.createElement("div");row.className="result";
+        const title=document.createElement("strong");title.textContent=p.nombre_producto+" · "+p.sku;
+        const meta=document.createElement("div");meta.className="muted";meta.textContent="Código SENNA: "+(p.codigo_senna||"—");
+        const add=document.createElement("button");add.type="button";add.textContent="Agregar";add.className="actionbtn";
+        add.addEventListener("click",()=>{const existing=cart.find(x=>x.sku===p.sku);if(existing)existing.cantidad++;else cart.push({sku:p.sku,nombre_producto:p.nombre_producto,cantidad:1});drawCart();});
+        row.append(title,meta,add);matches.appendChild(row);
+      });
+    }catch(e){matches.textContent="Error al buscar: "+e.message;}
+  };
+  let searchTimer;
+  searchInput.addEventListener("input",()=>{clearTimeout(searchTimer);searchTimer=setTimeout(findProducts,250);});
+  submit.addEventListener("click",async()=>{
+    const motivo=container.querySelector("#exitReason").value.trim();
+    if(!cart.length){status.textContent="Agrega al menos un producto.";return;}
+    if(!motivo){status.textContent="Indica el motivo de la salida.";return;}
+    if(!confirm("¿Confirmar la salida de "+cart.length+" producto(s) desde "+$("branch").selectedOptions[0].textContent+"? El stock se descontará."))return;
+    submit.disabled=true;status.textContent="Registrando salida…";
+    try{
+      const requestId="SALIDA-"+Date.now()+"-"+Math.random().toString(36).slice(2,9);
+      const result=await apiPost("exit",{sucursal_id:activeBranch,items:cart.map(x=>({sku:x.sku,cantidad:x.cantidad})),motivo,observaciones:container.querySelector("#exitNotes").value.trim(),requestId,origen:"APLICACION"});
+      status.textContent="Salida registrada correctamente. Referencia: "+result.id;
+      cart.length=0;drawCart();searchInput.value="";matches.innerHTML="";container.querySelector("#exitReason").value="";container.querySelector("#exitNotes").value="";
+      await refreshDashboard();
+    }catch(e){status.textContent="No se pudo registrar la salida: "+e.message;}
     finally{submit.disabled=false;}
   });
   drawCart();
