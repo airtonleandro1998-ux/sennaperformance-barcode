@@ -177,10 +177,65 @@ function openPage(key){
   const content=$("pageContent");content.innerHTML="";
   if(key==="scanner"){ renderScanner(content); return; }
   if(key==="products"){ renderProductForm(content); return; }
+  if(key==="purchases"){ renderPurchaseModule(content); return; }
   const p=document.createElement("p");p.textContent=pages[key][1];content.appendChild(p);
   if(key==="inventory") loadInventory(content);
   if(key==="sales" || key==="entries" || key==="exits" || key==="transfers" || key==="reports") { /* módulos en preparación */ }
 }
+async function renderPurchaseModule(container){
+  container.innerHTML='<p class="muted">Registra una entrada de mercadería para la sucursal seleccionada. Puedes agregar varios productos en una misma operación.</p><div class="scan-tools"><label>Buscar producto<input id="purchaseSearch" class="scan-input" placeholder="Nombre, SKU o código SENNA…"></label><div id="purchaseMatches"></div><h3 class="section-title">Productos de esta entrada</h3><div id="purchaseCart"></div><label>Observaciones<textarea id="purchaseNotes" class="scan-input" rows="2" maxlength="500" placeholder="Opcional"></textarea></label><div class="scan-actions"><button id="purchaseSubmit" type="button">Confirmar entrada</button></div><div id="purchaseStatus" class="scan-status"></div></div>';
+  const cart=[];
+  const searchInput=container.querySelector("#purchaseSearch");
+  const matches=container.querySelector("#purchaseMatches");
+  const cartBox=container.querySelector("#purchaseCart");
+  const status=container.querySelector("#purchaseStatus");
+  const submit=container.querySelector("#purchaseSubmit");
+  const drawCart=()=>{
+    cartBox.innerHTML="";
+    if(!cart.length){cartBox.innerHTML='<div class="empty">Aún no agregas productos.</div>';return;}
+    cart.forEach((item,index)=>{
+      const row=document.createElement("div");row.className="product-card";
+      const title=document.createElement("strong");title.textContent=item.nombre_producto+" · "+item.sku;
+      const qty=document.createElement("input");qty.className="scan-input";qty.type="number";qty.min="1";qty.step="1";qty.value=item.cantidad;qty.setAttribute("aria-label","Cantidad");
+      qty.addEventListener("change",()=>{const n=Number(qty.value);if(!Number.isInteger(n)||n<=0){qty.value=item.cantidad;return;}item.cantidad=n;});
+      const remove=document.createElement("button");remove.type="button";remove.className="secondary";remove.textContent="Quitar";remove.addEventListener("click",()=>{cart.splice(index,1);drawCart();});
+      row.append(title,qty,remove);cartBox.appendChild(row);
+    });
+  };
+  const findProducts=async()=>{
+    const q=searchInput.value.trim();matches.innerHTML="";
+    if(q.length<2)return;
+    try{
+      const found=await api("search",{q});
+      if(!found.length){matches.innerHTML='<div class="empty">No se encontraron productos activos.</div>';return;}
+      found.slice(0,12).forEach(p=>{
+        const row=document.createElement("div");row.className="result";
+        const title=document.createElement("strong");title.textContent=p.nombre_producto+" · "+p.sku;
+        const meta=document.createElement("div");meta.className="muted";meta.textContent="Código SENNA: "+(p.codigo_senna||"—");
+        const add=document.createElement("button");add.type="button";add.textContent="Agregar";add.className="actionbtn";
+        add.addEventListener("click",()=>{const existing=cart.find(x=>x.sku===p.sku);if(existing)existing.cantidad++;else cart.push({sku:p.sku,nombre_producto:p.nombre_producto,cantidad:1});drawCart();});
+        row.append(title,meta,add);matches.appendChild(row);
+      });
+    }catch(e){matches.textContent="Error al buscar: "+e.message;}
+  };
+  let searchTimer;
+  searchInput.addEventListener("input",()=>{clearTimeout(searchTimer);searchTimer=setTimeout(findProducts,250);});
+  submit.addEventListener("click",async()=>{
+    if(!cart.length){status.textContent="Agrega al menos un producto.";return;}
+    if(!confirm("¿Confirmar la entrada de "+cart.length+" producto(s) a "+$("branch").selectedOptions[0].textContent+"? Esta acción actualizará el stock."))return;
+    submit.disabled=true;status.textContent="Registrando entrada…";
+    try{
+      const requestId="COMPRA-"+Date.now()+"-"+Math.random().toString(36).slice(2,9);
+      const result=await apiPost("purchase",{sucursal_id:activeBranch,items:cart.map(x=>({sku:x.sku,cantidad:x.cantidad})),observaciones:container.querySelector("#purchaseNotes").value.trim(),requestId,origen:"APLICACION"});
+      status.textContent="Entrada registrada correctamente. Referencia: "+result.id;
+      cart.length=0;drawCart();searchInput.value="";matches.innerHTML="";container.querySelector("#purchaseNotes").value="";
+      await refreshDashboard();
+    }catch(e){status.textContent="No se pudo registrar la entrada: "+e.message;}
+    finally{submit.disabled=false;}
+  });
+  drawCart();
+}
+
 async function renderProductForm(container){
   container.innerHTML='<form id="productForm" class="scan-tools"><p class="muted">Los campos con * son obligatorios. El producto se creará con stock inicial cero en ambas sucursales.</p><label>SKU *<input class="scan-input" name="sku" required maxlength="60" placeholder="Ej. SP-001"></label><label>Nombre del producto *<input class="scan-input" name="nombre_producto" required maxlength="160"></label><label>Marca<input class="scan-input" name="marca" maxlength="100"></label><label>Categoría *<select class="scan-input" name="categoria_id" id="productCategory" required><option value="">Cargando categorías…</option></select></label><label>Código SENNA *<input class="scan-input" name="codigo_senna" required maxlength="60" placeholder="SP0001"></label><label>Código proveedor<input class="scan-input" name="codigo_proveedor" maxlength="100"></label><label>Precio de venta *<input class="scan-input" name="precio_venta" type="number" min="0" step="1" required></label><label>Descuento máximo permitido (%) *<input class="scan-input" name="descuento_max_pct" type="number" min="0" max="100" step="0.1" value="0" required></label><div class="stock-branches"><label>Stock mínimo Los Andes<input class="scan-input" name="stock_minimo_la" type="number" min="0" step="1" value="0" required></label><label>Stock mínimo Santiago<input class="scan-input" name="stock_minimo_stgo" type="number" min="0" step="1" value="0" required></label></div><label>Observaciones<textarea class="scan-input" name="observaciones" rows="3" maxlength="500"></textarea></label><div class="scan-actions"><button type="submit">Guardar producto</button></div><div id="productFormStatus" class="scan-status" role="status"></div></form>';
   try{
