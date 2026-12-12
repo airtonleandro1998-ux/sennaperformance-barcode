@@ -179,6 +179,7 @@ function openPage(key){
   if(key==="products"){ renderProductForm(content); return; }
   if(key==="purchases"){ renderPurchaseModule(content); return; }
   if(key==="exits"){ renderExitModule(content); return; }
+  if(key==="transfers"){ renderTransferModule(content); return; }
   const p=document.createElement("p");p.textContent=pages[key][1];content.appendChild(p);
   if(key==="inventory") loadInventory(content);
   if(key==="sales" || key==="entries" || key==="exits" || key==="transfers" || key==="reports") { /* módulos en preparación */ }
@@ -237,6 +238,66 @@ async function renderPurchaseModule(container){
   drawCart();
 }
 
+
+
+async function renderTransferModule(container){
+  const options=branchList.map(b=>'<option value="'+String(b.sucursal_id).replace(/"/g,"&quot;")+'">'+String(b.nombre_sucursal).replace(/</g,"&lt;")+'</option>').join("");
+  container.innerHTML='<p class="muted">Transfiere mercadería directamente entre sucursales. Al confirmar, el stock se descuenta del origen y se suma al destino en una sola operación.</p><div class="scan-tools"><label>Sucursal de origen<select id="transferOrigin" class="scan-input">'+options+'</select></label><label>Sucursal de destino<select id="transferDestination" class="scan-input">'+options+'</select></label><label>Buscar producto<input id="transferSearch" class="scan-input" placeholder="Nombre, SKU o código SENNA…"></label><div id="transferMatches"></div><h3 class="section-title">Productos a transferir</h3><div id="transferCart"></div><label>Observaciones<textarea id="transferNotes" class="scan-input" rows="2" maxlength="500" placeholder="Opcional"></textarea></label><div class="scan-actions"><button id="transferSubmit" type="button">Confirmar transferencia</button></div><div id="transferStatus" class="scan-status" role="status"></div></div>';
+  const origin=container.querySelector("#transferOrigin"),destination=container.querySelector("#transferDestination");
+  origin.value=activeBranch||branchList[0]?.sucursal_id||"";
+  destination.value=branchList.find(b=>String(b.sucursal_id)!==String(origin.value))?.sucursal_id||"";
+  const cart=[],matches=container.querySelector("#transferMatches"),cartBox=container.querySelector("#transferCart"),status=container.querySelector("#transferStatus"),searchInput=container.querySelector("#transferSearch"),submit=container.querySelector("#transferSubmit");
+  const drawCart=()=>{
+    cartBox.innerHTML="";
+    if(!cart.length){cartBox.innerHTML='<div class="empty">Aún no agregas productos.</div>';return;}
+    cart.forEach((item,index)=>{
+      const row=document.createElement("div");row.className="product-card";
+      const title=document.createElement("strong");title.textContent=item.nombre_producto+" · "+item.sku;
+      const qty=document.createElement("input");qty.className="scan-input";qty.type="number";qty.min="1";qty.step="1";qty.value=item.cantidad;qty.setAttribute("aria-label","Cantidad");
+      qty.addEventListener("change",()=>{const n=Number(qty.value);if(!Number.isInteger(n)||n<=0){qty.value=item.cantidad;return;}item.cantidad=n;});
+      const remove=document.createElement("button");remove.type="button";remove.className="secondary";remove.textContent="Quitar";remove.addEventListener("click",()=>{cart.splice(index,1);drawCart();});
+      row.append(title,qty,remove);cartBox.appendChild(row);
+    });
+  };
+  const findProducts=async()=>{
+    const q=searchInput.value.trim();matches.innerHTML="";
+    if(q.length<2)return;
+    try{
+      const found=await api("search",{q});
+      if(!found.length){matches.innerHTML='<div class="empty">No se encontraron productos activos.</div>';return;}
+      const inventory=await api("inventory",{branch:origin.value});
+      found.slice(0,12).forEach(p=>{
+        const stock=inventory.find(x=>String(x.sku).toLowerCase()===String(p.sku).toLowerCase());
+        const available=Number(stock?.stock_actual)||0;
+        const row=document.createElement("div");row.className="result";
+        const title=document.createElement("strong");title.textContent=p.nombre_producto+" · "+p.sku;
+        const meta=document.createElement("div");meta.className="muted";meta.textContent="Stock en origen: "+available+" unidades · Código SENNA: "+(p.codigo_senna||"—");
+        const add=document.createElement("button");add.type="button";add.textContent="Agregar";add.className="actionbtn";add.disabled=available<=0;
+        add.addEventListener("click",()=>{const existing=cart.find(x=>x.sku===p.sku);if(existing)existing.cantidad++;else cart.push({sku:p.sku,nombre_producto:p.nombre_producto,cantidad:1,stock:available});drawCart();});
+        row.append(title,meta,add);matches.appendChild(row);
+      });
+    }catch(e){matches.textContent="Error al buscar: "+e.message;}
+  };
+  let timer;
+  searchInput.addEventListener("input",()=>{clearTimeout(timer);timer=setTimeout(findProducts,250);});
+  origin.addEventListener("change",()=>{cart.length=0;drawCart();findProducts();});
+  submit.addEventListener("click",async()=>{
+    if(String(origin.value)===String(destination.value)){status.textContent="Selecciona sucursales distintas.";return;}
+    if(!cart.length){status.textContent="Agrega al menos un producto.";return;}
+    if(cart.some(x=>x.cantidad>x.stock)){status.textContent="Hay cantidades superiores al stock disponible en origen. Actualiza la búsqueda.";return;}
+    if(!confirm("¿Confirmar transferencia de "+cart.length+" producto(s) desde "+origin.selectedOptions[0].textContent+" hacia "+destination.selectedOptions[0].textContent+"?"))return;
+    submit.disabled=true;status.textContent="Procesando transferencia…";
+    try{
+      const requestId="TRANS-"+Date.now()+"-"+Math.random().toString(36).slice(2,9);
+      const result=await apiPost("transfer",{origen_id:origin.value,destino_id:destination.value,items:cart.map(x=>({sku:x.sku,cantidad:x.cantidad})),observaciones:container.querySelector("#transferNotes").value.trim(),requestId,origen:"APLICACION"});
+      status.textContent="Transferencia confirmada. Referencia: "+result.id;
+      cart.length=0;drawCart();searchInput.value="";matches.innerHTML="";container.querySelector("#transferNotes").value="";
+      await refreshDashboard();
+    }catch(e){status.textContent="No se pudo completar la transferencia: "+e.message;}
+    finally{submit.disabled=false;}
+  });
+  drawCart();
+}
 
 async function renderExitModule(container){
   container.innerHTML='<p class="muted">Registra retiros de mercadería de la sucursal seleccionada. El sistema verificará que exista stock suficiente antes de confirmar.</p><div class="scan-tools"><label>Buscar producto<input id="exitSearch" class="scan-input" placeholder="Nombre, SKU o código SENNA…"></label><div id="exitMatches"></div><h3 class="section-title">Productos de esta salida</h3><div id="exitCart"></div><label>Motivo de la salida *<input id="exitReason" class="scan-input" required maxlength="160" placeholder="Ej. Merma, uso interno, devolución…"></label><label>Observaciones<textarea id="exitNotes" class="scan-input" rows="2" maxlength="500" placeholder="Opcional"></textarea></label><div class="scan-actions"><button id="exitSubmit" type="button">Confirmar salida</button></div><div id="exitStatus" class="scan-status" role="status"></div></div>';
