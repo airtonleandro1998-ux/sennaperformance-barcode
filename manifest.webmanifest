@@ -11,25 +11,18 @@
   "description": "SENNA BARCODE - Gestión de inventario SENNA PERFORMANCE",
   "categories": [
     "business",
-    "productivity",
-    "utilities"
+    "productivity"
   ],
   "icons": [
     {
-      "src": "./senna-icon-192.svg",
-      "sizes": "192x192",
+      "src": "./senna-icon.svg",
+      "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
     },
     {
-      "src": "./senna-icon-512.svg",
-      "sizes": "512x512",
-      "type": "image/svg+xml",
-      "purpose": "any"
-    },
-    {
-      "src": "./senna-icon-512.svg",
-      "sizes": "512x512",
+      "src": "./senna-icon.svg",
+      "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "maskable"
     }
