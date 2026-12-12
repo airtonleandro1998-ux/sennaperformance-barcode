@@ -7,7 +7,7 @@
 <meta name="description" content="SENNA BARCODE - Gestión de inventario SENNA PERFORMANCE">
 <link rel="manifest" href="manifest.webmanifest">
 <title>SENNA BARCODE</title>
-<!-- SENNA-BUILD-v15 -->
+<!-- SENNA-BUILD-v17 -->
 <style>
 :root{--bg:#09090b;--panel:#171719;--panel2:#202023;--line:#303034;--red:#c92332;--red2:#a71927;--muted:#a5a5aa;--white:#f7f7f8;--green:#25b76a;--yellow:#e6ad35}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--white);font:15px system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
@@ -84,6 +84,7 @@ button,input,select{font:inherit}button{cursor:pointer;border:0}
       <button class="op" data-page="sales"><div class="ico">▤</div><strong>Ventas</strong><small>Carrito y cobro</small></button>
       <button class="op" data-page="inventory"><div class="ico">▦</div><strong>Inventario</strong><small>Consultar existencias</small></button>
       <button class="op" data-page="reports"><div class="ico">▥</div><strong>Reportes</strong><small>Revisar información</small></button>
+      <button class="op" data-page="adjustments"><div class="ico">±</div><strong>Ajustes</strong><small>Corregir existencias</small></button>
     </div>
     <div class="footer">LA CUNA DEL DETAILING Y PERFORMANCE · SENNA PERFORMANCE</div>
   </main>
@@ -200,7 +201,8 @@ const pages={
  transfers:["Transferencias","Módulo preparado. El traslado descontará en origen y sumará en destino al confirmar."],
  sales:["Ventas","Módulo preparado. El carrito aplicará descuentos por producto y numeración correlativa de ventas."],
  inventory:["Inventario",""],
- reports:["Reportes","Los reportes mostrarán existencias y alertas de la sucursal seleccionada."]
+ reports:["Reportes","Los reportes mostrarán existencias y alertas de la sucursal seleccionada."],
+ adjustments:["Ajustes de inventario",""]
 };
 function openPage(key){
   $("dashboard").classList.remove("active");$("subview").classList.add("active");
@@ -214,6 +216,7 @@ function openPage(key){
   if(key==="sales"){ renderSalesModule(content); return; }
   if(key==="inventory"){ loadInventory(content); return; }
   if(key==="reports"){ loadReports(content); return; }
+  if(key==="adjustments"){ renderAdjustmentModule(content); return; }
   const p=document.createElement("p");p.textContent=pages[key][1];content.appendChild(p);
 }
 async function renderPurchaseModule(container){
@@ -634,6 +637,58 @@ async function renderSalesModule(container){
   });
   draw();
 }
+
+async function renderAdjustmentModule(container){
+  container.innerHTML='<p class="muted">Usa este módulo para corregir diferencias de inventario. Cada ajuste guarda el stock anterior, la cantidad modificada y el stock final. No permite dejar existencias negativas.</p><div class="scan-tools"><label>Buscar producto<input id="adjustSearch" class="scan-input" placeholder="Nombre, SKU o código SENNA…"></label><div id="adjustMatches"></div><div id="adjustSelected" class="product-card"><div class="empty">Selecciona un producto para comenzar.</div></div><label>Tipo de ajuste<select id="adjustType" class="scan-input"><option value="1">Sumar unidades al stock</option><option value="-1">Restar unidades del stock</option></select></label><label>Cantidad *<input id="adjustQty" class="scan-input" type="number" min="1" step="1" value="1"></label><label>Motivo del ajuste *<input id="adjustReason" class="scan-input" maxlength="160" placeholder="Ej. Conteo físico, merma, diferencia…"></label><label>Observaciones<textarea id="adjustNotes" class="scan-input" rows="2" maxlength="500" placeholder="Opcional"></textarea></label><div id="adjustPreview" class="result muted">Selecciona un producto para ver el resultado.</div><div class="scan-actions"><button id="adjustSubmit" type="button" disabled>Guardar ajuste</button></div><div id="adjustStatus" class="scan-status" role="status"></div></div>';
+  const searchInput=container.querySelector("#adjustSearch"),matches=container.querySelector("#adjustMatches"),selected=container.querySelector("#adjustSelected"),type=container.querySelector("#adjustType"),qty=container.querySelector("#adjustQty"),reason=container.querySelector("#adjustReason"),notes=container.querySelector("#adjustNotes"),preview=container.querySelector("#adjustPreview"),submit=container.querySelector("#adjustSubmit"),status=container.querySelector("#adjustStatus");
+  let chosen=null, stock=0, timer=null;
+  const updatePreview=()=>{
+    const n=Math.floor(Number(qty.value)||0),delta=n*Number(type.value),final=stock+delta;
+    preview.textContent=chosen?"Stock actual: "+stock+" · Ajuste: "+(delta>0?"+":"")+delta+" · Stock final: "+final:"Selecciona un producto para ver el resultado.";
+    preview.style.color=chosen&&final<0?"#ff737d":"";
+    submit.disabled=!chosen||n<=0||!Number.isInteger(Number(qty.value))||final<0||!reason.value.trim();
+  };
+  const choose=async p=>{
+    chosen=p;matches.innerHTML="";searchInput.value=p.nombre_producto+" · "+p.sku;status.textContent="Consultando stock…";
+    try{
+      const inv=await api("inventory",{branch:activeBranch});
+      const row=inv.find(x=>String(x.sku).toLowerCase()===String(p.sku).toLowerCase());
+      stock=Number(row?.stock_actual)||0;
+      selected.innerHTML="";
+      const title=document.createElement("strong");title.textContent=p.nombre_producto+" · "+p.sku;
+      const meta=document.createElement("div");meta.className="muted";meta.textContent="Sucursal: "+$("branch").selectedOptions[0].textContent+" · Stock actual: "+stock;
+      selected.append(title,meta);status.textContent="";updatePreview();
+    }catch(e){chosen=null;selected.textContent="No se pudo consultar el stock: "+e.message;status.textContent="";}
+  };
+  const find=async()=>{
+    const q=searchInput.value.trim();matches.innerHTML="";if(q.length<2)return;
+    try{
+      const found=await api("search",{q});
+      if(!found.length){matches.innerHTML='<div class="empty">No se encontraron productos.</div>';return;}
+      found.slice(0,10).forEach(p=>{
+        const b=document.createElement("button");b.type="button";b.className="result";b.textContent=(p.nombre_producto||p.nombre||"Producto")+" · "+p.sku+" · "+(p.codigo_senna||"");
+        b.addEventListener("click",()=>choose(p));matches.appendChild(b);
+      });
+    }catch(e){matches.textContent="Error al buscar: "+e.message;}
+  };
+  searchInput.addEventListener("input",()=>{clearTimeout(timer);timer=setTimeout(find,250);});
+  [type,qty,reason].forEach(el=>el.addEventListener("input",updatePreview));
+  submit.addEventListener("click",async()=>{
+    const n=Math.floor(Number(qty.value)||0),delta=n*Number(type.value),final=stock+delta,motivo=reason.value.trim();
+    if(!chosen||n<=0||!motivo||final<0){updatePreview();return;}
+    if(!confirm("¿Guardar ajuste de "+(delta>0?"+":"")+delta+" unidades para "+chosen.nombre_producto+"? Stock: "+stock+" → "+final+"."))return;
+    submit.disabled=true;status.textContent="Guardando ajuste…";
+    try{
+      const requestId="AJUSTE-"+Date.now()+"-"+Math.random().toString(36).slice(2,9);
+      const result=await apiPost("adjustment",{sucursal_id:activeBranch,sku:chosen.sku,cantidad_ajuste:delta,motivo,observaciones:notes.value.trim(),requestId,origen:"APLICACION"});
+      stock=Number(result.stock_final);status.textContent="Ajuste registrado. Stock anterior: "+result.stock_anterior+" · Stock final: "+result.stock_final;
+      const meta=selected.querySelector(".muted");if(meta)meta.textContent="Sucursal: "+$("branch").selectedOptions[0].textContent+" · Stock actual: "+stock;
+      qty.value=1;notes.value="";await refreshDashboard();updatePreview();
+    }catch(e){status.textContent="No se pudo guardar el ajuste: "+e.message;updatePreview();}
+  });
+  updatePreview();
+}
+
 async function loadInventory(container){
   container.innerHTML='<p class="muted">Existencias de la sucursal seleccionada. Los estados se calculan usando el stock mínimo registrado.</p><div class="scan-tools"><input id="inventoryFilter" class="scan-input" placeholder="Filtrar por nombre o SKU…"><div id="inventorySummary" class="result"></div><div id="inventoryList"></div></div>';
   const list=container.querySelector("#inventoryList"),summary=container.querySelector("#inventorySummary"),filter=container.querySelector("#inventoryFilter");
@@ -677,17 +732,6 @@ async function loadReports(container){
     }catch(e){alerts.textContent="No se pudo generar el reporte: "+e.message;}
   };
   container.querySelector("#reportRefresh").addEventListener("click",load);await load();
-}
-async function loadInventory(container){
-  try{
-    const data=await api("inventory",{branch:activeBranch});
-    if(!data.length){container.innerHTML='<div class="empty">Todavía no hay existencias registradas para esta sucursal.</div>';return;}
-    data.forEach(x=>{
-      const d=document.createElement("div");d.className="result";
-      d.textContent=`${x.sku} · Stock: ${x.stock_actual} · Mínimo: ${x.stock_minimo}`;
-      container.appendChild(d);
-    });
-  }catch(e){container.textContent=e.message;}
 }
 document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>openPage(b.dataset.page)));
 $("back").addEventListener("click",()=>{$("subview").classList.remove("active");$("dashboard").classList.add("active");});
