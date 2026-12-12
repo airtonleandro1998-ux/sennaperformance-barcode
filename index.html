@@ -121,14 +121,7 @@ async function init(){
   try{
     const h=await api("health");
     $("connection").textContent=h.status==="ONLINE"?"Online":"Revisar conexión";
-    const rawBranches=await api("branches");
-    const seenBranchIds=new Set(), seenBranchNames=new Set();
-    branchList=rawBranches.filter(b=>{
-      const id=String(b.sucursal_id||"").trim();
-      const name=String(b.nombre_sucursal||"").trim().toLocaleLowerCase("es");
-      if(!id || !name || seenBranchIds.has(id) || seenBranchNames.has(name)) return false;
-      seenBranchIds.add(id); seenBranchNames.add(name); return true;
-    });
+    branchList=await api("branches");
     $("branch").innerHTML="";
     branchList.forEach(b=>{
       const o=document.createElement("option");o.value=b.sucursal_id;o.textContent=b.nombre_sucursal;
@@ -249,12 +242,11 @@ async function renderPurchaseModule(container){
 
 
 async function renderTransferModule(container){
-  const transferBranches=[...new Map(branchList.filter(b=>b && b.sucursal_id && b.nombre_sucursal).map(b=>[String(b.nombre_sucursal).trim().toLocaleLowerCase("es"),b])).values()];
-  const options=transferBranches.map(b=>'<option value="'+String(b.sucursal_id).replace(/"/g,"&quot;")+'">'+String(b.nombre_sucursal).replace(/</g,"&lt;")+'</option>').join("");
+  const options=branchList.map(b=>'<option value="'+String(b.sucursal_id).replace(/"/g,"&quot;")+'">'+String(b.nombre_sucursal).replace(/</g,"&lt;")+'</option>').join("");
   container.innerHTML='<p class="muted">Transfiere mercadería directamente entre sucursales. Al confirmar, el stock se descuenta del origen y se suma al destino en una sola operación.</p><div class="scan-tools"><label>Sucursal de origen<select id="transferOrigin" class="scan-input">'+options+'</select></label><label>Sucursal de destino<select id="transferDestination" class="scan-input">'+options+'</select></label><label>Buscar producto<input id="transferSearch" class="scan-input" placeholder="Nombre, SKU o código SENNA…"></label><div id="transferMatches"></div><h3 class="section-title">Productos a transferir</h3><div id="transferCart"></div><label>Observaciones<textarea id="transferNotes" class="scan-input" rows="2" maxlength="500" placeholder="Opcional"></textarea></label><div class="scan-actions"><button id="transferSubmit" type="button">Confirmar transferencia</button></div><div id="transferStatus" class="scan-status" role="status"></div></div>';
   const origin=container.querySelector("#transferOrigin"),destination=container.querySelector("#transferDestination");
-  origin.value=transferBranches.find(b=>String(b.sucursal_id)===String(activeBranch))?.sucursal_id||transferBranches[0]?.sucursal_id||"";
-  destination.value=transferBranches.find(b=>String(b.sucursal_id)!==String(origin.value))?.sucursal_id||"";
+  origin.value=activeBranch||branchList[0]?.sucursal_id||"";
+  destination.value=branchList.find(b=>String(b.sucursal_id)!==String(origin.value))?.sucursal_id||"";
   const cart=[],matches=container.querySelector("#transferMatches"),cartBox=container.querySelector("#transferCart"),status=container.querySelector("#transferStatus"),searchInput=container.querySelector("#transferSearch"),submit=container.querySelector("#transferSubmit");
   const drawCart=()=>{
     cartBox.innerHTML="";
