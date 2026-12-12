@@ -76,6 +76,7 @@ button,input,select{font:inherit}button{cursor:pointer;border:0}
     <h2 class="section-title">Operaciones</h2>
     <div class="operations">
       <button class="op primary" data-page="scanner"><div class="ico">▥</div><strong>Escáner</strong><small>Consultar productos</small></button>
+      <button class="op" data-page="products"><div class="ico">＋</div><strong>Productos</strong><small>Registrar y administrar</small></button>
       <button class="op" data-page="purchases"><div class="ico">▣＋</div><strong>Entradas</strong><small>Ingresar mercadería</small></button>
       <button class="op" data-page="exits"><div class="ico">▣−</div><strong>Salidas</strong><small>Registrar retiros</small></button>
       <button class="op" data-page="transfers"><div class="ico">⇄</div><strong>Transferencias</strong><small>Mover productos</small></button>
@@ -106,6 +107,12 @@ async function api(action, params={}) {
   const r = await fetch(url.toString(), {method:"GET", redirect:"follow"});
   const json = await r.json();
   if (!json.success) throw new Error(json.error || "Error de conexión");
+  return json.data;
+}
+async function apiPost(action, data={}) {
+  const r = await fetch(API_URL, {method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body:JSON.stringify({action, data}), redirect:"follow"});
+  const json = await r.json();
+  if (!json.success) throw new Error(json.error || "No se pudo guardar");
   return json.data;
 }
 function showError(err){ $("connection").textContent="Error de conexión"; console.error(err); }
@@ -155,6 +162,7 @@ async function search(){
   try{renderResults(await api("search",{q}));}catch(e){$("searchResults").textContent=e.message;}
 }
 const pages={
+ products:["Productos",""],
  scanner:["Escáner",""],
  purchases:["Entradas","Módulo preparado. Antes de habilitar ingresos reales validaremos los encabezados de las hojas y el registro de movimientos."],
  exits:["Salidas","Módulo preparado. Las salidas quedarán bloqueadas cuando no exista stock suficiente."],
@@ -168,10 +176,28 @@ function openPage(key){
   $("pageTitle").textContent=pages[key][0];
   const content=$("pageContent");content.innerHTML="";
   if(key==="scanner"){ renderScanner(content); return; }
+  if(key==="products"){ renderProductForm(content); return; }
   const p=document.createElement("p");p.textContent=pages[key][1];content.appendChild(p);
   if(key==="inventory") loadInventory(content);
   if(key==="sales" || key==="entries" || key==="exits" || key==="transfers" || key==="reports") { /* módulos en preparación */ }
 }
+async function renderProductForm(container){
+  container.innerHTML='<form id="productForm" class="scan-tools"><p class="muted">Los campos con * son obligatorios. El producto se creará con stock inicial cero en ambas sucursales.</p><label>SKU *<input class="scan-input" name="sku" required maxlength="60" placeholder="Ej. SP-001"></label><label>Nombre del producto *<input class="scan-input" name="nombre_producto" required maxlength="160"></label><label>Marca<input class="scan-input" name="marca" maxlength="100"></label><label>Categoría *<select class="scan-input" name="categoria_id" id="productCategory" required><option value="">Cargando categorías…</option></select></label><label>Código SENNA *<input class="scan-input" name="codigo_senna" required maxlength="60" placeholder="SP0001"></label><label>Código proveedor<input class="scan-input" name="codigo_proveedor" maxlength="100"></label><label>Precio de venta *<input class="scan-input" name="precio_venta" type="number" min="0" step="1" required></label><label>Descuento máximo permitido (%) *<input class="scan-input" name="descuento_max_pct" type="number" min="0" max="100" step="0.1" value="0" required></label><div class="stock-branches"><label>Stock mínimo Los Andes<input class="scan-input" name="stock_minimo_la" type="number" min="0" step="1" value="0" required></label><label>Stock mínimo Santiago<input class="scan-input" name="stock_minimo_stgo" type="number" min="0" step="1" value="0" required></label></div><label>Observaciones<textarea class="scan-input" name="observaciones" rows="3" maxlength="500"></textarea></label><div class="scan-actions"><button type="submit">Guardar producto</button></div><div id="productFormStatus" class="scan-status" role="status"></div></form>';
+  try{
+    const cats=await api("categories");
+    const select=$("productCategory");select.innerHTML='<option value="">Selecciona una categoría</option>';
+    cats.filter(c=>String(c.estado).toUpperCase()==="ACTIVA").forEach(c=>{const o=document.createElement("option");o.value=c.categoria_id;o.textContent=c.nombre_categoria;select.appendChild(o);});
+    if(select.options.length===1){$("productFormStatus").textContent="Primero debes crear una categoría en la hoja CATEGORIAS de Google Sheets y marcarla como ACTIVA.";}
+  }catch(e){$("productFormStatus").textContent="No se pudieron cargar las categorías: "+e.message;}
+  $("productForm").addEventListener("submit",async e=>{
+    e.preventDefault();const form=e.currentTarget;const data=Object.fromEntries(new FormData(form).entries());
+    ["precio_venta","descuento_max_pct","stock_minimo_la","stock_minimo_stgo"].forEach(k=>data[k]=Number(data[k]));
+    const status=$("productFormStatus");const btn=form.querySelector('button[type="submit"]');btn.disabled=true;status.textContent="Guardando producto…";
+    try{const result=await apiPost("create_product",data);status.textContent="Producto creado correctamente: "+result.sku+". Stock inicial: 0 en Los Andes y Santiago.";form.reset();form.elements.descuento_max_pct.value=0;form.elements.stock_minimo_la.value=0;form.elements.stock_minimo_stgo.value=0;await refreshDashboard();}
+    catch(err){status.textContent="No se pudo guardar: "+err.message;}finally{btn.disabled=false;}
+  });
+}
+
 let scanStream=null, scanActive=false;
 function stopScanner(){
   scanActive=false;
