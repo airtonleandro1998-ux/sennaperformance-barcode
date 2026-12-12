@@ -37,7 +37,7 @@ button,input,select{font:inherit}button{cursor:pointer;border:0}
 .pill{display:inline-block;border-radius:30px;padding:4px 9px;background:#29292d;color:#ddd;font-size:11px}
 .empty{color:var(--muted);padding:18px 0}
 .notice{border-left:3px solid var(--yellow);padding:10px 13px;background:#211d13;color:#e8d7ac;border-radius:8px;font-size:13px;margin-top:14px}
-.scan-tools{display:grid;gap:12px}.scan-video{width:100%;max-height:340px;background:#000;border:1px solid var(--line);border-radius:14px;object-fit:cover}.scan-actions{display:flex;gap:9px;flex-wrap:wrap}.scan-actions button{background:var(--red);color:#fff;border-radius:10px;padding:11px 15px;font-weight:700}.scan-actions .secondary{background:var(--panel2);border:1px solid var(--line)}.scan-input{width:100%;background:#252528;color:#fff;border:1px solid var(--line);border-radius:10px;padding:13px;outline:none}.scan-status{font-size:13px;color:var(--muted)}.product-card{background:#202023;border:1px solid var(--line);padding:13px;border-radius:12px;margin-top:10px}
+.scan-tools{display:grid;gap:12px}.scan-video{width:100%;max-height:340px;background:#000;border:1px solid var(--line);border-radius:14px;object-fit:cover}.scan-actions{display:flex;gap:9px;flex-wrap:wrap}.scan-actions button{background:var(--red);color:#fff;border-radius:10px;padding:11px 15px;font-weight:700}.scan-actions .secondary{background:var(--panel2);border:1px solid var(--line)}.scan-input{width:100%;background:#252528;color:#fff;border:1px solid var(--line);border-radius:10px;padding:13px;outline:none}.scan-status{font-size:13px;color:var(--muted)}.product-card{background:#202023;border:1px solid var(--line);padding:13px;border-radius:12px;margin-top:10px}.stock-branches{display:grid;gap:7px;margin-top:7px}.stock-branch{display:flex;justify-content:space-between;gap:12px;background:#171719;border:1px solid var(--line);border-radius:9px;padding:9px 11px}.stock-branch strong{white-space:nowrap}
 @media(max-width:760px){.stats{grid-template-columns:repeat(2,1fr)}.operations{grid-template-columns:repeat(2,1fr)}.shell{padding:18px 14px 35px}}
 @media(max-width:420px){.brand h1{font-size:26px}.operations{gap:9px}.op{padding:14px;min-height:115px}.stat{padding:13px}}
 </style>
@@ -242,15 +242,32 @@ async function lookupScannedCode(value){
     const data=await api("search",{q:value});
     out.innerHTML="";
     if(!data||!data.length){out.innerHTML='<div class="empty">No se encontró ningún producto con ese código o búsqueda.</div>';return;}
-    data.forEach(p=>{
+    for(const p of data){
       const card=document.createElement("div");card.className="product-card";
       const name=document.createElement("strong");name.textContent=p.nombre_producto||p.nombre||"Producto";
       const details=document.createElement("div");details.className="muted";
       details.textContent="SKU: "+(p.sku||"—")+" · Código SENNA: "+(p.codigo_senna||"—")+" · Código proveedor: "+(p.codigo_proveedor||"—");
-      card.append(name,details);
-      out.appendChild(card);
-    });
-    $("scanStatus").textContent="Consulta completada.";
+      const category=document.createElement("div");category.className="muted";
+      category.textContent="Categoría: "+(p.categoria||p.nombre_categoria||"—")+" · Marca: "+(p.marca||"—");
+      const price=document.createElement("div");price.className="muted";
+      price.textContent="Precio de venta: "+(p.precio_venta!=null?"$"+Number(p.precio_venta).toLocaleString("es-CL"):"—");
+      const stockTitle=document.createElement("div");stockTitle.style.marginTop="12px";stockTitle.style.fontWeight="700";stockTitle.textContent="Stock por sucursal";
+      const stockBox=document.createElement("div");stockBox.className="stock-branches";
+      card.append(name,details,category,price,stockTitle,stockBox);out.appendChild(card);
+      for(const branch of branchList){
+        const row=document.createElement("div");row.className="stock-branch";
+        const branchName=document.createElement("span");branchName.textContent=branch.nombre_sucursal||branch.sucursal_id;
+        const qty=document.createElement("strong");qty.textContent="Consultando…";
+        row.append(branchName,qty);stockBox.appendChild(row);
+        try{
+          const inv=await api("inventory",{branch:branch.sucursal_id});
+          const item=inv.find(x=>String(x.sku||"").toLowerCase()===String(p.sku||"").toLowerCase());
+          qty.textContent=item?String(item.stock_actual??0)+" unidades":"Sin registro";
+          qty.style.color=item&&Number(item.stock_actual)>0?"#64df9b":"#e6ad35";
+        }catch(e){qty.textContent="No disponible";}
+      }
+    }
+    $("scanStatus").textContent="Producto consultado correctamente.";
   }catch(err){
     out.innerHTML='<div class="empty">No se pudo consultar el producto. '+String(err.message||err)+'</div>';
   }
