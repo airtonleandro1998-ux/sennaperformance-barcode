@@ -218,15 +218,55 @@ async function loadProductList(container){
       shown.forEach(p=>{
         const card=document.createElement("div");card.className="product-card";
         const title=document.createElement("strong");title.textContent=p.nombre_producto||"Producto sin nombre";
-        const meta=document.createElement("div");meta.className="muted";meta.textContent="SKU: "+(p.sku||"—")+" · SENNA: "+(p.codigo_senna||"—");
+        const meta=document.createElement("div");meta.className="muted";meta.textContent="SKU: "+(p.sku||"—")+" · SENNA: "+(p.codigo_senna||"—")+" · Proveedor: "+(p.codigo_proveedor||"—");
         const detail=document.createElement("div");detail.className="muted";detail.textContent="Categoría: "+(categoryNames[String(p.categoria_id)]||"Sin categoría")+" · Marca: "+(p.marca||"—");
         const price=document.createElement("div");price.className="muted";price.textContent="Precio: $"+Number(p.precio_venta||0).toLocaleString("es-CL")+" · Descuento máx.: "+Number(p.descuento_max_pct||0)+"%";
         const state=document.createElement("span");state.className="pill";state.textContent=p.estado||"SIN ESTADO";
-        card.append(title,meta,detail,price,state);list.appendChild(card);
+        const actions=document.createElement("div");actions.className="scan-actions";actions.style.marginTop="12px";
+        const edit=document.createElement("button");edit.type="button";edit.textContent="Editar";
+        edit.addEventListener("click",()=>showProductEditor(p,cats,container));
+        const toggle=document.createElement("button");toggle.type="button";toggle.className="secondary";toggle.textContent=String(p.estado).toUpperCase()==="ACTIVO"?"Desactivar":"Activar";
+        toggle.addEventListener("click",async()=>{
+          const next=String(p.estado).toUpperCase()==="ACTIVO"?"INACTIVO":"ACTIVO";
+          if(!confirm("¿"+next+" el producto "+p.nombre_producto+"?"))return;
+          toggle.disabled=true;
+          try{await apiPost("set_product_status",{sku:p.sku,estado:next});p.estado=next;draw();await refreshDashboard();}
+          catch(e){alert("No se pudo cambiar el estado: "+e.message);toggle.disabled=false;}
+        });
+        actions.append(edit,toggle);card.append(title,meta,detail,price,state,actions);list.appendChild(card);
       });
     };
     filter.oninput=draw;draw();
   }catch(e){status.textContent="No se pudo cargar el listado: "+e.message;}
+}
+async function showProductEditor(p,cats,container){
+  let old=container.querySelector("#productEditor");if(old)old.remove();
+  const box=document.createElement("div");box.id="productEditor";box.className="product-card";
+  const activeCats=cats.filter(c=>String(c.estado).toUpperCase()==="ACTIVA");
+  const options=activeCats.map(c=>'<option value="'+String(c.categoria_id).replace(/"/g,"&quot;")+'">'+String(c.nombre_categoria).replace(/</g,"&lt;")+'</option>').join("");
+  box.innerHTML='<h3>Editar producto · '+String(p.sku).replace(/</g,"&lt;")+'</h3><form id="editProductForm" class="scan-tools"><label>Nombre *<input class="scan-input" name="nombre_producto" required maxlength="160"></label><label>Marca<input class="scan-input" name="marca" maxlength="100"></label><label>Categoría *<select class="scan-input" name="categoria_id" required>'+options+'</select></label><label>Código SENNA *<input class="scan-input" name="codigo_senna" required maxlength="60"></label><label>Código proveedor<input class="scan-input" name="codigo_proveedor" maxlength="100"></label><label>Precio de venta *<input class="scan-input" name="precio_venta" type="number" min="0" step="1" required></label><label>Descuento máximo (%) *<input class="scan-input" name="descuento_max_pct" type="number" min="0" max="100" step="0.1" required></label><div class="stock-branches"><label>Stock mínimo Los Andes<input class="scan-input" name="stock_minimo_la" type="number" min="0" step="1" required></label><label>Stock mínimo Santiago<input class="scan-input" name="stock_minimo_stgo" type="number" min="0" step="1" required></label></div><label>Observaciones<textarea class="scan-input" name="observaciones" rows="3" maxlength="500"></textarea></label><div class="scan-actions"><button type="submit">Guardar cambios</button><button type="button" class="secondary" id="cancelProductEdit">Cancelar</button></div><div id="editProductStatus" class="scan-status"></div></form>';
+  container.querySelector("#productList").prepend(box);
+  const form=box.querySelector("form");
+  ["nombre_producto","marca","categoria_id","codigo_senna","codigo_proveedor","precio_venta","descuento_max_pct","observaciones"].forEach(k=>{form.elements[k].value=p[k]??"";});
+  form.elements.stock_minimo_la.value=0;form.elements.stock_minimo_stgo.value=0;
+  try{
+    const inv=await api("inventory");
+    const branchById={};branchList.forEach(b=>branchById[String(b.sucursal_id)]=String(b.nombre_sucursal||"").toLowerCase());
+    inv.filter(x=>String(x.sku).toLowerCase()===String(p.sku).toLowerCase()).forEach(x=>{
+      const n=branchById[String(x.sucursal_id)]||"";
+      if(n.includes("andes"))form.elements.stock_minimo_la.value=Number(x.stock_minimo)||0;
+      if(n.includes("santiago"))form.elements.stock_minimo_stgo.value=Number(x.stock_minimo)||0;
+    });
+  }catch(e){}
+  box.querySelector("#cancelProductEdit").onclick=()=>box.remove();
+  form.addEventListener("submit",async e=>{
+    e.preventDefault();const btn=form.querySelector('button[type="submit"]');btn.disabled=true;
+    const data=Object.fromEntries(new FormData(form).entries());data.sku=p.sku;
+    ["precio_venta","descuento_max_pct","stock_minimo_la","stock_minimo_stgo"].forEach(k=>data[k]=Number(data[k]));
+    box.querySelector("#editProductStatus").textContent="Guardando cambios…";
+    try{await apiPost("update_product",data);Object.assign(p,data);box.remove();await loadProductList(container);await refreshDashboard();}
+    catch(err){box.querySelector("#editProductStatus").textContent="No se pudo actualizar: "+err.message;btn.disabled=false;}
+  });
 }
 
 let scanStream=null, scanActive=false;
