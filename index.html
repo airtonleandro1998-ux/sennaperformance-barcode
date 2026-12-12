@@ -169,7 +169,8 @@ function openPage(key){
   const content=$("pageContent");content.innerHTML="";
   const p=document.createElement("p");p.textContent=pages[key][1];content.appendChild(p);
   if(key==="inventory") loadInventory(content);
-  if(key==="scanner") $("search").focus();
+  if(key==="scanner") renderScanner(content);
+  if(key==="sales" || key==="entries" || key==="exits" || key==="transfers" || key==="reports") { /* módulos en preparación */ }
 }
 let scanStream=null, scanActive=false;
 function stopScanner(){
