@@ -193,9 +193,40 @@ async function renderProductForm(container){
     e.preventDefault();const form=e.currentTarget;const data=Object.fromEntries(new FormData(form).entries());
     ["precio_venta","descuento_max_pct","stock_minimo_la","stock_minimo_stgo"].forEach(k=>data[k]=Number(data[k]));
     const status=$("productFormStatus");const btn=form.querySelector('button[type="submit"]');btn.disabled=true;status.textContent="Guardando producto…";
-    try{const result=await apiPost("create_product",data);status.textContent="Producto creado correctamente: "+result.sku+". Stock inicial: 0 en Los Andes y Santiago.";form.reset();form.elements.descuento_max_pct.value=0;form.elements.stock_minimo_la.value=0;form.elements.stock_minimo_stgo.value=0;await refreshDashboard();}
+    try{const result=await apiPost("create_product",data);status.textContent="Producto creado correctamente: "+result.sku+". Stock inicial: 0 en Los Andes y Santiago.";form.reset();form.elements.descuento_max_pct.value=0;form.elements.stock_minimo_la.value=0;form.elements.stock_minimo_stgo.value=0;await refreshDashboard();await loadProductList(container);}
     catch(err){status.textContent="No se pudo guardar: "+err.message;}finally{btn.disabled=false;}
   });
+  const listTitle=document.createElement("h3");listTitle.className="section-title";listTitle.textContent="Productos registrados";container.appendChild(listTitle);
+  const listTools=document.createElement("div");listTools.className="scan-tools";
+  listTools.innerHTML='<input id="productListFilter" class="scan-input" placeholder="Filtrar por nombre, SKU o código…"><div id="productListStatus" class="scan-status">Cargando productos…</div><div id="productList"></div>';
+  container.appendChild(listTools);
+  await loadProductList(container);
+}
+async function loadProductList(container){
+  const list=container.querySelector("#productList");
+  const status=container.querySelector("#productListStatus");
+  const filter=container.querySelector("#productListFilter");
+  if(!list||!status||!filter)return;
+  try{
+    const [items,cats]=await Promise.all([api("products"),api("categories")]);
+    const categoryNames={};cats.forEach(c=>categoryNames[String(c.categoria_id)]=c.nombre_categoria);
+    const draw=()=>{
+      const q=filter.value.trim().toLowerCase();list.innerHTML="";
+      const shown=items.filter(p=>[p.sku,p.nombre_producto,p.codigo_senna,p.codigo_proveedor,p.marca].some(v=>String(v||"").toLowerCase().includes(q)));
+      status.textContent=shown.length+" de "+items.length+" productos";
+      if(!shown.length){list.innerHTML='<div class="empty">No hay productos que coincidan con la búsqueda.</div>';return;}
+      shown.forEach(p=>{
+        const card=document.createElement("div");card.className="product-card";
+        const title=document.createElement("strong");title.textContent=p.nombre_producto||"Producto sin nombre";
+        const meta=document.createElement("div");meta.className="muted";meta.textContent="SKU: "+(p.sku||"—")+" · SENNA: "+(p.codigo_senna||"—");
+        const detail=document.createElement("div");detail.className="muted";detail.textContent="Categoría: "+(categoryNames[String(p.categoria_id)]||"Sin categoría")+" · Marca: "+(p.marca||"—");
+        const price=document.createElement("div");price.className="muted";price.textContent="Precio: $"+Number(p.precio_venta||0).toLocaleString("es-CL")+" · Descuento máx.: "+Number(p.descuento_max_pct||0)+"%";
+        const state=document.createElement("span");state.className="pill";state.textContent=p.estado||"SIN ESTADO";
+        card.append(title,meta,detail,price,state);list.appendChild(card);
+      });
+    };
+    filter.oninput=draw;draw();
+  }catch(e){status.textContent="No se pudo cargar el listado: "+e.message;}
 }
 
 let scanStream=null, scanActive=false;
